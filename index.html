@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Martian vs ISS — Efficiency Comparison</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:#FAF8F5;font-family:Arial,sans-serif;
+    display:flex;flex-direction:column;
+    align-items:center;min-height:100vh;padding:24px 16px;
+  }
+  #loading{
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    height:80vh;gap:18px;text-align:center;
+  }
+  #loading h2{color:#1F3A6E;font-size:22px}
+  #loading p{color:#666;font-size:14px;max-width:360px;line-height:1.7}
+  .spinner{
+    width:52px;height:52px;
+    border:5px solid #ddd;border-top-color:#1F3A6E;
+    border-radius:50%;animation:spin .85s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #prog-wrap{width:320px;height:8px;background:#ddd;border-radius:4px;overflow:hidden}
+  #prog-bar{height:100%;background:#1F3A6E;border-radius:4px;transition:width .4s;width:0%}
+  #status{color:#888;font-size:13px}
+  #result{display:none;width:100%;max-width:1500px}
+  #result img{width:100%;height:auto;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,.10)}
+  #errmsg{
+    display:none;color:#C0392B;background:#FADBD8;
+    border:1px solid #C0392B;border-radius:8px;
+    padding:24px;max-width:480px;text-align:center;line-height:1.7;
+  }
+</style>
+</head>
+<body>
+<div id="loading">
+  <div class="spinner"></div>
+  <h2>그래프 불러오는 중...</h2>
+  <div id="prog-wrap"><div id="prog-bar"></div></div>
+  <p id="status">Python 환경 초기화 중<br>(최초 1회, 인터넷 연결 필요 · 약 20~40초)</p>
+</div>
+<div id="result"><img id="graph" src="" alt="graph"></div>
+<div id="errmsg"></div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.25.1/full/pyodide.js"></script>
+<script>
+const bar  = document.getElementById('prog-bar');
+const stat = document.getElementById('status');
+function prog(pct, msg){ bar.style.width=pct+'%'; stat.textContent=msg; }
+
+(async()=>{
+  try{
+    prog(5,'Pyodide 로드 중...');
+    const pyodide = await loadPyodide({
+      indexURL:'https://cdn.jsdelivr.net/pyodide/v0.25.1/full/'
+    });
+
+    prog(35,'numpy 로드 중...');
+    await pyodide.loadPackage(['numpy']);
+
+    prog(60,'matplotlib 로드 중...');
+    await pyodide.loadPackage(['matplotlib']);
+
+    prog(82,'그래프 계산 중...');
+    const code = "\nimport numpy as np\nimport matplotlib\nmatplotlib.use('agg')\nimport matplotlib.pyplot as plt\nimport matplotlib.gridspec as gridspec\n\nmatplotlib.rc('font', family='DejaVu Sans')\nmatplotlib.rcParams['axes.unicode_minus'] = False\n\nPPT_BLUE  = '#1F3A6E'\nPPT_GRAY  = '#FAF8F5'\nMARS_RED  = '#C0392B'\nISS_BLUE  = '#2980B9'\nISS_GREEN = '#27AE60'\nWARN_ORG  = '#E67E22'\nPURPLE    = '#8E44AD'\nCOL3      = ['#2ECC71', '#2980B9', '#8E44AD']\n\ni_exp = np.array([1,3,5,7,10,20,30,40,50])\nj_exp = i_exp / 50.0\neta_1bar  = np.array([0.9949,0.9983,0.9990,0.9993,0.9995,\n                      0.9997,0.9998,0.9999,0.9999])*100\neta_5bar  = np.array([0.9814,0.9938,0.9963,0.9973,0.9981,\n                      0.9991,0.9994,0.9995,0.9996])*100\neta_10bar = np.array([0.9644,0.9881,0.9929,0.9949,0.9964,\n                      0.9982,0.9988,0.9991,0.9993])*100\n\na1, a2, b_e = -0.0034, -0.001711, -1\nj_model = np.linspace(0.022, 1.0, 400)\nj_range = np.linspace(0.02,  1.0, 300)\n\ndef pem_etaF(j, p):\n    return (a1*p + a2)*(j*50)**b_e + 1.0\ndef pem_etaF_pct(j, p):\n    return pem_etaF(j, p) * 100\ndef vcell(j):\n    return 1.55 + 0.57*j\ndef pem_etaV(j):\n    return 1.291 / vcell(j)\ndef pem_etaEL(j, p):\n    return pem_etaV(j) * pem_etaF(j, p) * 100\ndef kwh_pem(j, p):\n    return 33.33 / (pem_etaV(j) * pem_etaF(j, p))\n\nj_moxie          = np.linspace(0.02, 1.0, 300)\neta_moxie_ideal  = (1 - 0.04*np.exp(-5*j_moxie))*100\neta_moxie_actual = eta_moxie_ideal - 2.5*np.exp(-3*j_moxie) - 1.2\n\ndef kwh_moxie(j, eta_sys):\n    v    = 1.25 + 0.40*j\n    etaF = 0.97 - 0.05*np.exp(-4*j)\n    return 33.33 / (1.46/v * etaF * eta_sys)\n\nkwh_pem_1    = kwh_pem(j_range, 1)\nkwh_pem_10   = kwh_pem(j_range, 10)\nkwh_moxie_id = kwh_moxie(j_range, 0.88)\nkwh_moxie_ac = kwh_moxie(j_range, 0.45)\n\nj_op         = 0.35\nbar_labels   = [\"Theoretical\\nMin\", \"DOE 2026\\nTarget\",\n                \"ISS Electrolyzer\\n(current)\", \"Mars MOXIE\\n(actual)\"]\nbar_kwh      = [33.33, 43.3, 44.4, 74.1]\nbar_colors   = [ISS_GREEN, ISS_GREEN, ISS_BLUE, MARS_RED]\nbar_alpha    = [0.55, 0.80, 0.92, 0.92]\nexcess       = [(v-33.33)/33.33*100 for v in bar_kwh]\nkwh_op       = kwh_pem(np.array([j_op]), 28)[0]\nkwh_moxie_op = kwh_moxie(np.array([j_op]), 0.45)[0]\n\ndef moxie_etaEL(j, eta_th):\n    v_moxie = 1.25 + 0.40*j\n    etaF_s  = 0.97 - 0.05*np.exp(-4*j)\n    eta_ec  = (1.46/v_moxie)*etaF_s\n    return eta_ec*eta_th*100\n\n# \u2500\u2500 \ub808\uc774\uc544\uc6c3 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nfig = plt.figure(figsize=(18,11), facecolor=PPT_GRAY)\ngs  = gridspec.GridSpec(2, 2, figure=fig,\n                        left=0.07, right=0.97,\n                        top=0.88,  bottom=0.10,\n                        hspace=0.45, wspace=0.34)\n\nfig.text(0.5, 0.955,\n         'Martian vs ISS \\u2014 Efficiency & Energy Consumption Comparison',\n         ha='center', fontsize=20, fontweight='bold', color=PPT_BLUE)\nfig.text(0.5, 0.922,\n         'Faraday Efficiency (%)  |  Energy Efficiency (%)  |  '\n         'Energy Consumption (kWh/kg H\\u2082)  |  '\n         'Based on Yodwong 2020 \\u00b7 Myles 2024 \\u00b7 Hecht 2021 \\u00b7 Akay 2022',\n         ha='center', fontsize=10, color='#555')\n\n# \u2460 Faraday Efficiency\nax1 = fig.add_subplot(gs[0,0])\nax1.set_facecolor(PPT_GRAY)\nax1.plot(j_model, pem_etaF_pct(j_model, 1),\n         color=ISS_BLUE, lw=2.5, label='ISS PEM \\u2013 1 bar')\nax1.plot(j_model, pem_etaF_pct(j_model, 10),\n         color=ISS_BLUE, lw=2.5, linestyle='--',\n         label='ISS PEM \\u2013 10 bar')\nax1.plot(j_moxie, eta_moxie_ideal,\n         color=MARS_RED, lw=2.5, linestyle=':',\n         label='Mars MOXIE \\u2013 ideal')\nax1.plot(j_moxie, eta_moxie_actual,\n         color=MARS_RED, lw=2.8,\n         label='Mars MOXIE \\u2013 actual (carbon fouling)')\nax1.fill_between(j_moxie, eta_moxie_actual, eta_moxie_ideal,\n                 color=MARS_RED, alpha=0.12,\n                 label='MOXIE loss (2CO\\u2192CO\\u2082+C)')\nfor jd,etad,col,mk,lbl in zip(\n        [j_exp]*3, [eta_1bar,eta_5bar,eta_10bar],\n        COL3, ['o','s','^'],\n        ['1 bar (exp)','5 bar (exp)','10 bar (exp)']):\n    ax1.scatter(jd,etad,color=col,s=60,zorder=5,\n                marker=mk,label=lbl,edgecolors='white',linewidths=0.5)\nax1.set_xlabel('Current Density (A/cm\\u00b2)', fontsize=10)\nax1.set_ylabel('Faraday Efficiency (%)', fontsize=10)\nax1.set_title('\\u2460 Mars MOXIE vs ISS PEM\\nFaraday Efficiency Comparison',\n              fontsize=11, fontweight='bold', color=PPT_BLUE)\nax1.set_xlim(0,1.05); ax1.set_ylim(91,100.5)\nax1.legend(fontsize=8, loc='lower right', framealpha=0.85, edgecolor='#ccc')\nax1.grid(True, alpha=0.22, linestyle=':')\nax1.tick_params(labelsize=9)\nax1.annotate('Carbon fouling\\n\\u2192 efficiency loss',\n             xy=(0.08,95.0), xytext=(0.22,92.3),\n             arrowprops=dict(arrowstyle='->',color=MARS_RED,lw=1.2),\n             fontsize=8.5, color=MARS_RED,\n             bbox=dict(boxstyle='round,pad=0.3',facecolor='#FADBD8',\n                       edgecolor=MARS_RED,alpha=0.9))\n\n# \u2461 System Energy Efficiency\nax2 = fig.add_subplot(gs[0,1])\nax2.set_facecolor(PPT_GRAY)\nmoxie_id = moxie_etaEL(j_model, 0.88)\nmoxie_ac = moxie_etaEL(j_model, 0.45)\nax2.plot(j_model, pem_etaEL(j_model,1),\n         color=ISS_BLUE, lw=2.5, label='ISS PEM \\u2013 1 bar')\nax2.plot(j_model, pem_etaEL(j_model,10),\n         color=ISS_BLUE, lw=2.5, linestyle='--',\n         label='ISS PEM \\u2013 10 bar')\nax2.plot(j_model, moxie_id,\n         color=MARS_RED, lw=2.5, linestyle=':',\n         label='Mars MOXIE \\u2013 ideal (heat utilization max)')\nax2.plot(j_model, moxie_ac,\n         color=MARS_RED, lw=2.8,\n         label='Mars MOXIE \\u2013 actual (carbon fouling + heat loss)')\nax2.fill_between(j_model, moxie_ac, moxie_id,\n                 color=MARS_RED, alpha=0.12,\n                 label='MOXIE efficiency loss range')\ncross_mask = moxie_id > pem_etaEL(j_model, 1)\nif cross_mask.any():\n    ax2.fill_between(j_model, pem_etaEL(j_model,1), moxie_id,\n                     where=cross_mask, color=ISS_GREEN, alpha=0.10)\n    ax2.text(0.08,72,'Electrochemistry only:\\nMOXIE > PEM here',\n             fontsize=7.8, color=ISS_GREEN,\n             bbox=dict(boxstyle='round,pad=0.25',facecolor='#D5F5E3',\n                       edgecolor=ISS_GREEN,alpha=0.85))\netaEL_op = pem_etaEL(np.array([0.35]),28)[0]\nax2.scatter([0.35],[etaEL_op],color=ISS_BLUE,s=160,zorder=7,marker='*',\n            edgecolors='white',linewidths=0.8,\n            label=f'ISS Electrolyzer op. point ({etaEL_op:.1f}%)')\nj_ref=0.40\npem_ref   = pem_etaEL(np.array([j_ref]),1)[0]\nmoxie_ref = moxie_etaEL(np.array([j_ref]),0.45)[0]\nax2.annotate('',xy=(j_ref,moxie_ref),xytext=(j_ref,pem_ref),\n             arrowprops=dict(arrowstyle='<->',color='#555',lw=1.5))\nax2.text(j_ref+0.03,(pem_ref+moxie_ref)/2,\n         f'{pem_ref-moxie_ref:.1f}%p\\ndifference',\n         fontsize=8.5,color='#444',va='center',\n         bbox=dict(boxstyle='round,pad=0.25',facecolor=PPT_GRAY,\n                   edgecolor='#aaa',alpha=0.9))\nax2.set_xlabel('Current Density (A/cm\\u00b2)',fontsize=10)\nax2.set_ylabel('System Energy Efficiency \\u03b7_el (%)',fontsize=10)\nax2.set_title('\\u2461 ISS PEM vs Mars MOXIE\\n'\n              'System Energy Efficiency [\\u03b7_el = \\u03b7_v \\u00d7 \\u03b7_F \\u00d7 \\u03b7_thermal]',\n              fontsize=11,fontweight='bold',color=PPT_BLUE)\nax2.set_xlim(0,1.05); ax2.set_ylim(28,95)\nax2.legend(fontsize=7.8,framealpha=0.85,edgecolor='#ccc',loc='upper right')\nax2.grid(True,alpha=0.22,linestyle=':'); ax2.tick_params(labelsize=9)\n\n# \u2462 kWh/kg\nax3 = fig.add_subplot(gs[1,0])\nax3.set_facecolor(PPT_GRAY)\nax3.plot(j_range, kwh_pem_1,    color=ISS_BLUE, lw=2.5,\n         label='ISS PEM \\u2013 1 bar')\nax3.plot(j_range, kwh_pem_10,   color=PURPLE,   lw=2.5, linestyle='--',\n         label='ISS PEM \\u2013 10 bar')\nax3.plot(j_range, kwh_moxie_id, color=MARS_RED, lw=2.5, linestyle=':',\n         label='Mars MOXIE \\u2013 ideal')\nax3.plot(j_range, kwh_moxie_ac, color=MARS_RED, lw=2.8,\n         label='Mars MOXIE \\u2013 actual')\nax3.fill_between(j_range, kwh_moxie_id, kwh_moxie_ac,\n                 color=MARS_RED, alpha=0.10)\nax3.scatter([j_op],[kwh_op],color=ISS_BLUE,s=140,zorder=7,marker='*',\n            edgecolors='white',linewidths=0.8,\n            label=f'ISS Electrolyzer op. ({kwh_op:.1f} kWh/kg)')\nax3.axhline(33.33,color=ISS_GREEN,lw=1.6,linestyle=':',\n            label='Theoretical min (33.33)')\nax3.axhline(43.3, color=WARN_ORG, lw=1.3,linestyle='--',\n            label='DOE 2026 target (~43.3)')\nax3.annotate('',xy=(j_op,kwh_moxie_op),xytext=(j_op,kwh_op),\n             arrowprops=dict(arrowstyle='<->',color='#555',lw=1.5))\nax3.text(j_op+0.03,(kwh_op+kwh_moxie_op)/2,\n         f'+{kwh_moxie_op-kwh_op:.1f} kWh/kg\\n'\n         f'(MOXIE \\u00d7{kwh_moxie_op/kwh_op:.1f} vs PEM)',\n         fontsize=8.5,color='#444',va='center',\n         bbox=dict(boxstyle='round,pad=0.25',facecolor=PPT_GRAY,\n                   edgecolor='#aaa',alpha=0.9))\nax3.text(0.78,35.5,'Lower is better \\u2193',fontsize=9,color=ISS_GREEN,\n         bbox=dict(boxstyle='round,pad=0.25',facecolor='#D5F5E3',\n                   edgecolor=ISS_GREEN,alpha=0.85))\nax3.set_xlabel('Current Density (A/cm\\u00b2)',fontsize=10)\nax3.set_ylabel('Energy Consumption (kWh/kg H\\u2082)',fontsize=10)\nax3.set_title('\\u2462 Energy Consumption \\u2014 ISS PEM vs Mars MOXIE\\n'\n              '[Calculation: kWh/kg = 33.33 / \\u03b7_el]',\n              fontsize=11,fontweight='bold',color=ISS_GREEN)\nax3.set_xlim(0,1.05); ax3.set_ylim(29,95)\nax3.legend(fontsize=7.8,framealpha=0.85,edgecolor='#ccc',\n           loc='upper left',ncol=2)\nax3.grid(True,alpha=0.22,linestyle=':'); ax3.tick_params(labelsize=9)\n\n# \u2463 Overall Evaluation\nax4 = fig.add_subplot(gs[1,1])\nax4.set_facecolor(PPT_GRAY)\nx = np.arange(len(bar_labels))\nfor i,(lbl,kwh,col,alp) in enumerate(\n        zip(bar_labels,bar_kwh,bar_colors,bar_alpha)):\n    ax4.bar(i,kwh,0.52,color=col,alpha=alp,\n            edgecolor='white',linewidth=1.0)\nmsg=['(baseline)',f'+{excess[1]:.0f}%',\n     f'+{excess[2]:.0f}%',f'+{excess[3]:.0f}%']\nfor i,(kwh,col,m) in enumerate(zip(bar_kwh,bar_colors,msg)):\n    ax4.text(i,kwh+0.7,f'{kwh:.1f}',ha='center',\n             fontsize=9.5,fontweight='bold',color=col)\n    ax4.text(i,kwh+3.2,m,ha='center',fontsize=8,color='#666')\nax4.axhline(33.33,color=ISS_GREEN,lw=1.8,linestyle=':',alpha=0.75,\n            label='Theoretical min (33.33)')\nax4.axhline(43.3, color=WARN_ORG, lw=1.4,linestyle='--',alpha=0.70,\n            label='DOE 2026 target (43.3)')\nax4.annotate('',xy=(2,33.33+0.5),xytext=(2,44.4-0.5),\n             arrowprops=dict(arrowstyle='<->',color='#888',lw=1.4))\nax4.text(2.28,(33.33+44.4)/2,\n         f'{44.4-33.33:.1f} kWh/kg\\ngap',\n         fontsize=8,color='#555',va='center')\nax4.set_xticks(x)\nax4.set_xticklabels(bar_labels,fontsize=8.8)\nax4.set_ylabel('Energy Consumption (kWh/kg H\\u2082)',fontsize=10)\nax4.set_ylim(28,90)\nax4.set_title('\\u2463 Overall Evaluation\\n'\n              '[Energy Consumption by System \\u2014 lower is better]',\n              fontsize=11,fontweight='bold',color=PPT_BLUE)\nax4.legend(fontsize=8.5,framealpha=0.85,edgecolor='#ccc',loc='upper left')\nax4.grid(True,alpha=0.22,linestyle=':',axis='y')\nax4.tick_params(labelsize=9)\n\nfig.text(0.5,0.028,\n         'Data: Yodwong et al. (2020) Energies 13,4792  |  '\n         'Myles et al. (2024) ICES-2024-218  |  '\n         'Hecht et al. (2021) MOXIE  |  Akay et al. (2022) npj Microgravity',\n         ha='center',fontsize=7.5,color='#777')\n\nimport io, base64\nbuf = io.BytesIO()\nplt.savefig(buf, format='png', dpi=150, bbox_inches='tight', facecolor=PPT_GRAY)\nbuf.seek(0)\nimg_b64 = base64.b64encode(buf.read()).decode('utf-8')\nplt.close()\n";
+    await pyodide.runPythonAsync(code);
+
+    prog(96,'이미지 변환 중...');
+    const b64 = pyodide.globals.get('img_b64');
+    document.getElementById('graph').src = 'data:image/png;base64,'+b64;
+
+    prog(100,'완료!');
+    document.getElementById('loading').style.display='none';
+    document.getElementById('result').style.display='block';
+
+  }catch(e){
+    document.getElementById('loading').style.display='none';
+    const el = document.getElementById('errmsg');
+    el.style.display='block';
+    el.innerHTML='<strong>오류 발생</strong><br><br>'
+      +'인터넷 연결을 확인해주세요.<br>(Pyodide CDN 로드 필요)<br><br>'
+      +'<small style="color:#888">'+e+'</small>';
+  }
+})();
+</script>
+</body>
+</html>
